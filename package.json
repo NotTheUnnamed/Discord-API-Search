@@ -1,6 +1,6 @@
 {
   "name": "discord-id-hub",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "Static Discord snowflake lookup with a Cloudflare Worker proxy.",
   "type": "module",
@@ -8,6 +8,6 @@
     "node": ">=22"
   },
   "scripts": {
-    "check": "node --check assets/js/app.js && node --check assets/js/effects.js && node --check assets/js/media.js && node --check worker.js"
+    "check": "node --check assets/js/app.js && node --check assets/js/media.js && node --check worker.js"
   }
 }

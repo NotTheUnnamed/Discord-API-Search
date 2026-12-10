@@ -1,8 +1,7 @@
 (() => {
 'use strict';
 
-const { createEffects, createMediaController } = window.DiscordIDHub || {};
-const APP_VERSION = 'v1.5';
+const { createMediaController } = window.DiscordIDHub || {};
 const DISCORD_API_VERSION = 10;
 const DISCORD_EPOCH = 1420070400000n;
 const API_BASE = 'https://discord-api-search.bbrraaggee.workers.dev/api';
@@ -17,6 +16,7 @@ const EXAMPLES = {
   user: '611204110955446301',
   guild: '1263989148092469259'
 };
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const state = {
   mode: 'user',
@@ -44,7 +44,6 @@ const state = {
   }
 };
 
-let effects;
 let media;
 const cache = new Map();
 const guildTagCache = new Map();
@@ -52,18 +51,18 @@ const guildTagCache = new Map();
 const MODE_CONFIG = {
   user: {
     label: 'User',
-    input: 'Enter a Discord user ID',
-    helper: 'Paste a user snowflake. URLs and mentions are cleaned automatically.',
-    emptyTitle: 'A profile, at a glance.',
-    emptyText: 'Search a user ID to inspect public profile data, badges, avatar resources, and snowflake dates.',
+    input: 'Discord user ID',
+    helper: 'Paste a numeric user ID, a user mention, or a Discord profile link.',
+    emptyTitle: 'User lookup results',
+    emptyText: 'Search for a user to see their public profile, badges, and account creation date.',
     notFound: 'User not found.'
   },
   guild: {
     label: 'Server',
-    input: 'Enter a Discord guild/server ID',
-    helper: 'Guild lookups require the proxy bot to be in that server.',
-    emptyTitle: 'A server, at a glance.',
-    emptyText: 'Search a guild ID to inspect public server data, features, counts, and CDN resources.',
+    input: 'Discord server ID',
+    helper: 'Paste a numeric server ID. The lookup bot must be in that server.',
+    emptyTitle: 'Server lookup results',
+    emptyText: 'Search for a server to see its creation date, member counts, and enabled features.',
     notFound: 'Guild not found.'
   }
 };
@@ -1032,8 +1031,7 @@ function renderUserApiDetails(user, guildDetails = null) {
   `;
 }
 
-function renderRawBlock(data) {
-  const json = JSON.stringify(data, null, 2);
+function renderRawBlock() {
   return `
     <details class="raw-block">
       <summary>
@@ -1041,7 +1039,7 @@ function renderRawBlock(data) {
         <span class="chevron" aria-hidden="true"></span>
       </summary>
       <pre class="copyable raw-copy" role="button" tabindex="0" aria-label="Copy raw JSON" title="Click or press Enter to copy raw JSON"
-        data-action="copy-json">${escapeHTML(json)}</pre>
+        data-action="copy-json"></pre>
     </details>
   `;
 }
@@ -1074,7 +1072,7 @@ function renderUserCard(user, guildDetails = null) {
         ${banner.animated ? `role="img" tabindex="0" aria-label="Animated profile banner of ${escapeAttr(displayName)}" data-static-url="${escapeAttr(banner.static)}" data-animated-url="${escapeAttr(banner.animated)}"` : ''}></div>
       <div class="identity-block">
         <div class="avatar-anchor"><button type="button" class="avatar-wrap avatar-wrap--interactive" aria-label="Animate ${escapeAttr(displayName)}'s profile picture">
-          <img class="avatar-img" src="${escapeAttr(mediaSource(avatar))}" alt="Avatar of ${escapeAttr(displayName)}" width="118" height="118" decoding="async" draggable="false"
+          <img class="avatar-img" src="${escapeAttr(mediaSource(avatar))}" alt="Avatar of ${escapeAttr(displayName)}" width="112" height="112" decoding="async" draggable="false"
             ${avatar.animated ? `data-static-url="${escapeAttr(avatar.static)}" data-animated-url="${escapeAttr(avatar.animated)}"` : ''}>
           ${decoration ? `<img class="avatar-decoration" src="${escapeAttr(decoration)}" alt="" loading="lazy" draggable="false">` : ''}
           ${presence.status ? `<span class="avatar-presence avatar-presence--${presence.status}" aria-hidden="true"></span>` : ''}
@@ -1109,7 +1107,7 @@ function renderUserCard(user, guildDetails = null) {
       ${renderUserApiDetails(user, guildDetails)}
 
       ${renderActions(actions)}
-      ${renderRawBlock(user)}
+      ${renderRawBlock()}
     </article>
   `;
 }
@@ -1150,7 +1148,7 @@ function renderGuildCard(guild) {
   const vanity = guild.vanity_url_code ? `https://discord.gg/${guild.vanity_url_code}` : '';
   const iconMarkup = icon.fallback
     ? `<div class="avatar-img avatar-fallback" style="background:${escapeAttr(icon.gradient)}">${escapeHTML(icon.letter)}</div>`
-    : `<img class="avatar-img" src="${escapeAttr(mediaSource(icon))}" alt="Icon of ${escapeAttr(guild.name || 'guild')}" draggable="false"
+    : `<img class="avatar-img" src="${escapeAttr(mediaSource(icon))}" alt="Icon of ${escapeAttr(guild.name || 'guild')}" width="112" height="112" decoding="async" draggable="false"
         ${icon.animated ? `data-static-url="${escapeAttr(icon.static)}" data-animated-url="${escapeAttr(icon.animated)}"` : ''}>`;
   const actions = [
     { label: 'Share lookup', action: 'share-lookup' },
@@ -1162,7 +1160,7 @@ function renderGuildCard(guild) {
 
   return `
     <article class="profile-card guild-profile"${profileAccentStyle(accent)}>
-      <div class="media-banner" style="${bannerStyle(banner)}"
+      <div class="media-banner${banner.original ? '' : ' media-banner--fallback'}" style="${bannerStyle(banner)}"
         ${banner.animated ? `role="img" tabindex="0" aria-label="Animated guild banner of ${escapeAttr(guild.name || 'guild')}" data-static-url="${escapeAttr(banner.static)}" data-animated-url="${escapeAttr(banner.animated)}"` : ''}></div>
       <div class="identity-block">
         <div class="avatar-wrap">${iconMarkup}</div>
@@ -1206,7 +1204,7 @@ function renderGuildCard(guild) {
       </section>
 
       ${renderActions(actions)}
-      ${renderRawBlock(guild)}
+      ${renderRawBlock()}
     </article>
   `;
 }
@@ -1231,10 +1229,9 @@ function emptyCard(mode = state.mode) {
   const config = MODE_CONFIG[mode] || MODE_CONFIG.user;
   return `
     <div class="empty-state">
-      <span class="empty-glyph" aria-hidden="true">${mode === 'guild' ? 'G' : 'ID'}</span>
+      <span class="empty-glyph" aria-hidden="true">${mode === 'guild' ? '#' : '@'}</span>
       <h2>${escapeHTML(config.emptyTitle)}</h2>
       <p>${escapeHTML(config.emptyText)}</p>
-      <button type="button" class="ghost-btn" data-action="use-example">Try the example</button>
     </div>
   `;
 }
@@ -1267,19 +1264,23 @@ function renderError(error, mode = state.mode) {
   `;
 }
 
-function setResult(html, className = '') {
+function setResult(html, className = '', lookupData) {
   const card = $('#resultCard');
   if (!card) return;
   card.className = `panel result-panel ${className}`.trim();
   card.setAttribute('aria-busy', className === 'loading' ? 'true' : 'false');
   card.innerHTML = html;
-  const profile = $('.profile-card', card);
-  const accent = profile?.style.getPropertyValue('--profile-accent-rgb').trim() || '';
-  if (accent) card.style.setProperty('--profile-accent-rgb', accent);
-  else card.style.removeProperty('--profile-accent-rgb');
-  requestAnimationFrame(() => card.classList.add('is-ready'));
+  const raw = lookupData && $('.raw-copy', card);
+  if (raw) {
+    const disclosure = raw.parentElement;
+    const fillRaw = () => {
+      if (!disclosure.open) return;
+      raw.textContent = JSON.stringify(lookupData, null, 2);
+      disclosure.removeEventListener('toggle', fillRaw);
+    };
+    disclosure.addEventListener('toggle', fillRaw);
+  }
   media?.bind(card);
-  effects?.refresh();
 }
 
 function setMode(mode, reset = true, announceChange = true) {
@@ -1301,11 +1302,10 @@ function setMode(mode, reset = true, announceChange = true) {
     button.tabIndex = active ? 0 : -1;
   });
   const input = $('#searchId');
+  const label = $('[for="searchId"]');
   const helper = $('#lookupHelper');
-  if (input) {
-    input.placeholder = MODE_CONFIG[mode].input;
-    input.setAttribute('aria-label', MODE_CONFIG[mode].input);
-  }
+  if (input) input.placeholder = `e.g. ${EXAMPLES[mode]}`;
+  if (label) label.textContent = MODE_CONFIG[mode].input;
   if (helper) helper.textContent = MODE_CONFIG[mode].helper;
   if (reset) {
     state.lastSearch = null;
@@ -1401,6 +1401,7 @@ function updateLookupUrl(mode, id) {
 function clearLookupUrl() {
   try {
     const url = new URL(window.location.href);
+    if (!url.searchParams.has('type') && !url.searchParams.has('id')) return;
     url.searchParams.delete('type');
     url.searchParams.delete('id');
     window.history.replaceState({}, '', url);
@@ -1626,7 +1627,6 @@ function closeCaptcha(success = false) {
   const returnFocus = state.captcha.returnFocus;
   state.captcha.returnFocus = null;
   if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
-  effects?.suspend(false);
   state.captcha.challengeId += 1;
   state.captcha.verifyController?.abort();
   state.captcha.verifyController = null;
@@ -1712,7 +1712,7 @@ function requestCaptchaChallenge() {
   state.captcha.inertElements = $$('body > header, body > main, .quick-actions, #settingsPanel, body > footer')
     .filter(element => !element.hasAttribute('inert'));
   state.captcha.inertElements.forEach(element => element.setAttribute('inert', ''));
-  effects?.suspend(true);
+  stopAvatarMotion();
   dialog.hidden = false;
   dialog.removeAttribute('inert');
   dialog.setAttribute('aria-hidden', 'false');
@@ -1858,7 +1858,7 @@ async function runSearch({ moveFocus = false } = {}) {
     const data = await fetchDiscord(mode, id, state.abortController.signal);
     if (token !== state.currentToken || mode !== state.mode) return;
     if (mode === 'user') rememberPrimaryGuildTag(data);
-    setResult(mode === 'guild' ? renderGuildCard(data) : renderUserCard(data), `${mode}-result`);
+    setResult(mode === 'guild' ? renderGuildCard(data) : renderUserCard(data), `${mode}-result`, data);
     recordRecentSearch(mode, id, data);
     setSearchLoading(false);
     revealResult(moveFocus);
@@ -1991,41 +1991,59 @@ function searchUserId(userId) {
   runSearch({ moveFocus: true });
 }
 
-function toggleHelp(force) {
+let helpReturnFocus;
+function toggleHelp(trigger) {
   const panel = $('#helpPanel');
   const fab = $('#helpFab');
   if (!panel) return;
-  const next = typeof force === 'boolean' ? force : panel.classList.contains('is-collapsed');
-  panel.classList.toggle('is-collapsed', !next);
-  document.body.classList.toggle('help-hidden', !next);
-  panel.setAttribute('aria-hidden', next ? 'false' : 'true');
-  panel.toggleAttribute('inert', !next);
-  if (!next && panel.contains(document.activeElement)) fab?.focus({ preventScroll: true });
-  if (fab) {
-    fab.setAttribute('aria-expanded', next ? 'true' : 'false');
-    fab.setAttribute('aria-label', next ? 'Hide help' : 'Show help');
+  const opening = panel.hidden;
+  const restoreFocus = !opening && panel.contains(document.activeElement);
+  panel.hidden = !opening;
+  fab?.setAttribute('aria-expanded', String(opening));
+  fab?.setAttribute('aria-label', opening ? 'Hide help' : 'Show help');
+  $('#lookupHelpButton')?.setAttribute('aria-expanded', String(opening));
+  if (opening) {
+    const active = document.activeElement;
+    helpReturnFocus = trigger || (active === document.body ? fab : active);
+    const heading = $('#helpHeading', panel);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'nearest' });
+  } else {
+    if (restoreFocus) (helpReturnFocus?.isConnected ? helpReturnFocus : fab)?.focus({ preventScroll: true });
+    helpReturnFocus = null;
   }
-  announce(next ? 'Help opened' : 'Help hidden', 'info');
-  effects?.refresh();
 }
 
 function toggleSettings(force, restoreFocus = false) {
   const panel = $('#settingsPanel');
   const fab = $('#settingsFab');
   if (!panel) return;
-  const next = typeof force === 'boolean' ? force : panel.getAttribute('aria-hidden') === 'true';
-  panel.classList.toggle('is-open', next);
-  panel.setAttribute('aria-hidden', next ? 'false' : 'true');
-  panel.toggleAttribute('inert', !next);
+  const next = typeof force === 'boolean' ? force : panel.hidden;
+  panel.hidden = !next;
   if (fab) {
     fab.setAttribute('aria-expanded', next ? 'true' : 'false');
     fab.setAttribute('aria-label', next ? 'Close settings' : 'Open settings');
   }
   if (next) {
-    requestAnimationFrame(() => $('[data-action="close-settings"]', panel)?.focus({ preventScroll: true }));
+    $('[data-action="close-settings"]', panel)?.focus({ preventScroll: true });
   } else if (restoreFocus) {
     fab?.focus({ preventScroll: true });
   }
+}
+
+function stopAvatarMotion() {
+  $('.avatar-wrap--interactive')?.getAnimations().forEach(animation => animation.cancel());
+}
+
+function animateAvatar(avatar) {
+  if (!state.settings.pointerEffects || state.settings.reduceMotion || reducedMotion.matches) return;
+  stopAvatarMotion();
+  avatar.animate([
+    { transform: 'none' },
+    { transform: 'translateY(-19px) rotate(6deg)', offset: .38 },
+    { transform: 'translateY(3px) rotate(-2deg)', offset: .75 },
+    { transform: 'none' }
+  ], { duration: 360, easing: 'cubic-bezier(.2, .75, .3, 1)' });
 }
 
 function loadSettings() {
@@ -2035,11 +2053,10 @@ function loadSettings() {
   } catch {
     stored = {};
   }
-  const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const storedTheme = stored.theme === 'light' || stored.theme === 'dark' ? stored.theme : '';
   state.settings = {
     theme: storedTheme || 'dark',
-    reduceMotion: prefersReduced || Boolean(stored.reduceMotion),
+    reduceMotion: reducedMotion.matches || Boolean(stored.reduceMotion),
     autoSearch: stored.autoSearch !== false,
     badgeLabels: stored.version === SETTINGS_VERSION ? Boolean(stored.badgeLabels) : false,
     pointerEffects: stored.pointerEffects !== false
@@ -2056,10 +2073,11 @@ function saveSettings() {
 function applySettings(persist = true) {
   document.documentElement.dataset.theme = state.settings.theme;
   $$('meta[name="theme-color"]').forEach(meta => {
-    meta.content = state.settings.theme === 'light' ? '#f4f6fa' : '#121214';
+    meta.content = state.settings.theme === 'light' ? '#f4f6fa' : '#101119';
   });
   document.documentElement.classList.toggle('reduced-motion', Boolean(state.settings.reduceMotion));
   document.documentElement.classList.toggle('badge-labels-off', !state.settings.badgeLabels);
+  document.documentElement.classList.toggle('pointer-effects-off', !state.settings.pointerEffects);
   const themeToggle = $('#themeToggle');
   const reduceToggle = $('#reduceAnimToggle');
   const autoToggle = $('#autoSearchToggle');
@@ -2070,7 +2088,7 @@ function applySettings(persist = true) {
   if (autoToggle) autoToggle.checked = Boolean(state.settings.autoSearch);
   if (badgeToggle) badgeToggle.checked = Boolean(state.settings.badgeLabels);
   if (pointerToggle) pointerToggle.checked = state.settings.pointerEffects;
-  effects?.refresh();
+  if (state.settings.reduceMotion || !state.settings.pointerEffects) stopAvatarMotion();
   media?.sync();
   if (persist) saveSettings();
 }
@@ -2085,6 +2103,10 @@ function announce(message, tone = 'info') {
   statusTimer = setTimeout(() => {
     live.classList.remove('is-visible');
   }, 3200);
+}
+
+function updatePointerInput(event) {
+  document.documentElement.classList.toggle('touch-input', event.pointerType === 'touch');
 }
 
 function bindEvents() {
@@ -2124,7 +2146,7 @@ function bindEvents() {
 
   document.addEventListener('click', event => {
     const avatar = event.target.closest('.avatar-wrap--interactive');
-    if (avatar) effects?.react(avatar);
+    if (avatar) animateAvatar(avatar);
     const badge = event.target.closest('button.badge');
     if (badge) {
       const expanded = badge.getAttribute('aria-expanded') !== 'true';
@@ -2145,15 +2167,17 @@ function bindEvents() {
     if (action === 'recent-search') runRecentSearch(actionTarget);
     if (action === 'clear-history') clearRecentSearches();
     if (action === 'share-lookup') shareCurrentLookup(actionTarget);
+    if (action === 'close-help') toggleHelp();
     if (action === 'close-settings') toggleSettings(false, true);
     if (action === 'cancel-captcha') closeCaptcha(false);
     if (action === 'retry-captcha') retryCaptcha();
   });
 
-  $('#helpFab')?.addEventListener('click', () => toggleHelp());
+  $('#helpFab')?.addEventListener('click', event => toggleHelp(event.currentTarget));
+  $('#lookupHelpButton')?.addEventListener('click', event => toggleHelp(event.currentTarget));
   $('#settingsFab')?.addEventListener('click', () => toggleSettings(undefined, true));
   $('#brandButton')?.addEventListener('click', () => {
-    if (state.settings.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (state.settings.reduceMotion || reducedMotion.matches) return;
     const mark = $('#brandMark');
     if (!mark) return;
     mark.classList.remove('logo-burst');
@@ -2252,8 +2276,9 @@ function bindEvents() {
         closeCaptcha(false);
         return;
       }
-      const settingsOpen = $('#settingsPanel')?.getAttribute('aria-hidden') === 'false';
-      if (settingsOpen) toggleSettings(false, true);
+      const settings = $('#settingsPanel');
+      if (settings && !settings.hidden) toggleSettings(false, true);
+      else if ($('#helpPanel')?.contains(target)) toggleHelp();
       return;
     }
 
@@ -2292,13 +2317,15 @@ function bindEvents() {
     }
   });
 
+  document.addEventListener('pointerover', updatePointerInput, { passive: true });
   document.addEventListener('pointerdown', event => {
+    updatePointerInput(event);
     if (!event.target.closest('button.badge')) {
       $$('button.badge[aria-expanded="true"]').forEach(item => item.setAttribute('aria-expanded', 'false'));
     }
     const panel = $('#settingsPanel');
     const fab = $('#settingsFab');
-    if (!panel || panel.getAttribute('aria-hidden') === 'true') return;
+    if (!panel || panel.hidden) return;
     if (panel.contains(event.target) || fab?.contains(event.target)) return;
     toggleSettings(false);
   });
@@ -2310,7 +2337,6 @@ function bindEvents() {
 }
 
 function init() {
-  document.title = `Discord ID Hub ${APP_VERSION}`;
   bindEvents();
   loadSettings();
   loadRecentSearches();
@@ -2320,13 +2346,9 @@ function init() {
   } catch (error) {
     console.warn('Animated media is unavailable; lookup controls remain active.', error);
   }
-  try {
-    if (typeof createEffects === 'function') effects = createEffects(() => state.settings);
-  } catch (error) {
-    console.warn('Pointer effects are unavailable; lookup controls remain active.', error);
-  }
-  window.addEventListener('pagehide', () => effects?.suspend(true));
-  window.addEventListener('pageshow', () => effects?.suspend(false));
+  reducedMotion.addEventListener('change', () => {
+    if (reducedMotion.matches) stopAvatarMotion();
+  });
   const sharedLookup = readLookupUrl();
   if (sharedLookup) {
     setMode(sharedLookup.mode, true, false);
@@ -2336,7 +2358,8 @@ function init() {
     runSearch({ moveFocus: false });
     return;
   }
-  setMode('user', true, false);
+  clearLookupUrl();
+  setMode('user', false, false);
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
