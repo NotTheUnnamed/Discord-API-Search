@@ -1,6 +1,12 @@
-# Discord ID Hub v1.6
+# Discord ID Hub v1.6.1
 
 A lightweight, unofficial lookup for public Discord users and servers. The static website uses a Cloudflare Worker so the Discord bot token stays on the server.
+
+## v1.6.1
+
+- A brighter highlight follows the pointer inside the hovered control or card. Reduced motion keeps the highlight stationary.
+- Badges wrap into touch-sized tiles on phones. Turning on Badge labels shows names in each tile, and selecting a badge opens its description below the group.
+- The Google AdSense seller record is available at `/ads.txt`.
 
 ## v1.6
 
@@ -29,6 +35,7 @@ This release skipped v1.3 and v1.4.
 
 ```text
 index.html           Page structure and metadata
+ads.txt              Google AdSense seller record
 assets/css/app.css   Themes, components, responsive layouts
 assets/js/app.js     Lookup, rendering, settings, keyboard controls
 assets/js/media.js   Media visibility and playback lifecycle
@@ -85,7 +92,7 @@ npx wrangler secret put CAPTCHA_SESSION_SECRET
 npx wrangler deploy
 ```
 
-`wrangler.toml` retains the `discord-api-search` Worker and production origin. Publish `index.html`, `assets/`, and `CNAME` through the existing GitHub Pages configuration. After deploying both parts, `/api/ping` should report `app_version: "1.6"` and `captcha_enabled: true`. Verify both example lookups, verification, and shared URLs on the production origin.
+`wrangler.toml` configures the `discord-api-search` Worker and production origin. GitHub Pages serves `index.html`, `ads.txt`, `assets/`, and `CNAME` from the root of the `published` branch. After deploying the Worker, `/api/ping` should report `app_version: "1.6.1"` and `captcha_enabled: true`. Verify both example lookups, verification, and shared URLs on the production origin.
 
 ## Data availability
 

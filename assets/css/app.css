@@ -16,6 +16,9 @@
   --brand-2: #8dbdff;
   --hover-ring: rgba(164, 175, 255, .56);
   --hover-glow: rgba(118, 135, 255, .18);
+  --pointer-edge: rgba(162, 172, 255, .94);
+  --pointer-halo: rgba(114, 128, 255, .32);
+  --pointer-highlight: #eeeaff;
   --hero-start: #282651;
   --hero-end: #1a1d36;
   --hero-light: rgba(126, 139, 255, .28);
@@ -53,6 +56,9 @@
   --brand-2: #006eaa;
   --hover-ring: rgba(71, 82, 196, .46);
   --hover-glow: rgba(88, 101, 242, .12);
+  --pointer-edge: rgba(72, 83, 201, .88);
+  --pointer-halo: rgba(86, 103, 235, .23);
+  --pointer-highlight: #3938ac;
   --hero-start: #ebeaff;
   --hero-end: #e3edff;
   --hero-light: rgba(110, 125, 246, .16);
@@ -145,12 +151,11 @@ details:not([open]) > :not(summary) {
   background: #273078;
   font-weight: 900;
   text-decoration: none;
-  transform: translateY(-150%);
-  transition: transform .16s ease;
+  clip-path: inset(50%);
 }
 
 .skip-link:focus {
-  transform: translateY(0);
+  clip-path: none;
 }
 
 .topbar {
@@ -1021,42 +1026,47 @@ h2 {
   word-break: break-word;
 }
 
+.badge-group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 14px;
+}
+
 .badge-strip {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 2px;
-  width: fit-content;
-  max-width: 100%;
-  margin-top: 12px;
-  padding: 3px;
-  border: 1px solid var(--profile-line);
-  border-radius: 9px;
-  background: var(--profile-section);
+  gap: 8px;
 }
 
 .badge {
   position: relative;
-  isolation: isolate;
+  --badge-accent: 113, 128, 244;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 38px;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
   max-width: 100%;
-  padding: 5px 11px 5px 5px;
-  border: 1px solid rgba(255, 255, 255, .10);
-  border-radius: 999px;
-  color: var(--muted);
-  background: linear-gradient(135deg, var(--surface-strong), var(--surface-soft));
-  font-size: .76rem;
-  font-weight: 800;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .045);
-  transition: border-color .18s ease, background-color .18s ease;
+  padding: 5px 10px 5px 5px;
+  border: 1px solid rgba(var(--badge-accent), .34);
+  border-radius: 12px;
+  color: var(--text);
+  background: linear-gradient(145deg, rgba(var(--badge-accent), .13), transparent 80%), var(--profile-section);
+  font-size: .78rem;
+  font-weight: 720;
+  line-height: 1.25;
+  text-align: start;
+  cursor: pointer;
 }
 
-.badge:hover {
-  border-color: rgba(88, 101, 242, .55);
-  background: linear-gradient(135deg, rgba(88, 101, 242, .16), rgba(255, 255, 255, .035));
+.badge[aria-expanded="true"] {
+  border-color: rgba(var(--badge-accent), .82);
+  background: linear-gradient(145deg, rgba(var(--badge-accent), .25), transparent 85%), var(--profile-section);
+}
+
+.badge:active {
+  background-color: var(--panel-2);
 }
 
 .badge-icon {
@@ -1064,23 +1074,22 @@ h2 {
   overflow: hidden;
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(11, 13, 17, .42);
-  flex: 0 0 28px;
-  transition: transform .18s ease;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(var(--badge-accent), .12);
+  flex: 0 0 30px;
 }
 
 .badge-img {
-  width: 22px;
-  height: 22px;
+  width: 23px;
+  height: 23px;
   object-fit: contain;
 }
 
 .badge-fallback {
-  font-size: .52rem;
-  font-weight: 900;
+  font-size: .58rem;
+  font-weight: 850;
   color: var(--text);
 }
 
@@ -1152,140 +1161,61 @@ h2 {
 }
 
 .badge-label {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.badge-copy {
-  display: grid;
   min-width: 0;
-  line-height: 1.08;
+  overflow-wrap: anywhere;
 }
 
-.badge-detail {
-  display: block;
-  margin-top: 3px;
-  overflow: hidden;
-  color: var(--dim);
-  font-size: .62rem;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.badge--server {
-  border-color: rgba(87, 242, 135, .30);
-  background: linear-gradient(135deg, rgba(87, 242, 135, .13), rgba(88, 101, 242, .10));
-}
-
-.badge--server .badge-icon {
-  background: rgba(87, 242, 135, .10);
+.badge--server,
+.badge--server-capability {
+  --badge-accent: 52, 180, 146;
 }
 
 .badge--nitro {
-  border-color: rgba(235, 69, 158, .34);
-  background: linear-gradient(135deg, rgba(235, 69, 158, .15), rgba(88, 101, 242, .12));
-}
-
-.badge--nitro .badge-icon {
-  background: rgba(235, 69, 158, .11);
-}
-
-.badge--account .badge-icon {
-  border-radius: 9px;
-  background: rgba(88, 101, 242, .14);
+  --badge-accent: 224, 100, 189;
 }
 
 .badge--account .badge-symbol--bot-account {
-  color: #8ea1ff;
-}
-
-.badge--server-capability {
-  border-style: dashed;
-  border-color: rgba(87, 242, 135, .32);
+  color: var(--brand);
 }
 
 .badge-labels-off .badge {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  padding: 5px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  box-shadow: none;
-  cursor: pointer;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
 }
 
-.badge-labels-off .badge-copy {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 13px);
-  z-index: 30;
-  width: max-content;
-  max-width: min(270px, calc(100vw - 28px));
-  height: auto;
-  padding: 10px 12px;
-  overflow: visible;
-  clip: auto;
-  border: 1px solid rgba(var(--profile-accent-rgb), .55);
-  border-radius: 12px;
-  color: var(--text);
-  background: var(--profile-section);
-  box-shadow: 0 16px 38px rgba(0, 0, 0, .45);
-  line-height: 1.15;
-  text-align: left;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translate(-50%, 8px) scale(.88) ;
-  transform-origin: 50% 100%;
-  transition: opacity .18s ease, transform .25s cubic-bezier(.16, 1, .3, 1), visibility .18s ease;
+.badge-labels-off .badge-label {
+  display: none;
 }
 
-.badge-labels-off .badge-copy::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 100%;
-  width: 9px;
-  height: 9px;
-  border-right: 1px solid rgba(var(--profile-accent-rgb), .55);
-  border-bottom: 1px solid rgba(var(--profile-accent-rgb), .55);
-  background: var(--panel);
-  transform: translate(-50%, -5px) rotate(45deg);
+.badge-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--profile-line);
+  border-inline-start: 3px solid var(--brand);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(112deg, rgba(var(--profile-accent-rgb), .12), transparent 70%), var(--profile-section);
 }
 
-.badge-labels-off .badge:hover,
-.badge-labels-off .badge:focus-visible {
-  z-index: 25;
-  border-color: transparent;
-  background: var(--surface-strong);
-  box-shadow: none;
+.badge-info-copy {
+  overflow-wrap: anywhere;
 }
 
-.badge-labels-off .badge:hover .badge-copy,
-.badge-labels-off .badge:focus-visible .badge-copy {
-  opacity: 1;
-  visibility: visible;
-  transform: translate(-50%, 0) scale(1);
+.badge-info-name {
+  display: block;
+  font-size: .85rem;
 }
 
-.badge-labels-off .badge:hover .badge-icon,
-.badge-labels-off .badge:focus-visible .badge-icon {
-  transform: none;
+.identity-copy .badge-info-description {
+  margin: 3px 0 0;
+  font-size: .78rem;
 }
 
-.badge-labels-off .badge-detail {
-  margin-top: 5px;
-  color: var(--muted);
-  font-size: .68rem;
-}
-
-.muted-text {
-  color: var(--dim);
+.identity-copy .badge-empty {
+  margin-top: 12px;
   font-size: .82rem;
 }
 
@@ -1639,10 +1569,6 @@ button.api-field {
   display: grid;
   gap: 6px;
   min-width: 0;
-}
-
-.guild-tag-strip {
-  margin-top: 10px;
 }
 
 .raw-block {
@@ -2169,11 +2095,6 @@ html.reduced-motion {
   scroll-behavior: auto;
 }
 
-.reduced-motion.badge-labels-off .badge:hover .badge-copy,
-.reduced-motion.badge-labels-off .badge:focus-visible .badge-copy {
-  transform: translate(-50%, 0);
-}
-
 @keyframes shimmer {
   to {
     transform: translateX(100%);
@@ -2353,8 +2274,6 @@ html.reduced-motion {
 .brand { min-height: 44px; }
 .brand-title { font-size: 1.05rem; letter-spacing: -.02em; }
 .avatar-anchor { width: 112px; height: 112px; border-radius: 50%; }
-.profile-card .badge-icon { width: 24px; height: 24px; flex-basis: 24px; border-radius: 0; background: transparent; }
-.profile-card .badge-img { width: 22px; height: 22px; }
 .profile-card .activity-card, .profile-card .cosmetic-card { background: var(--profile-section); border-color: var(--profile-line); }
 .profile-card .metrics-grid .metric {
   border-color: var(--profile-line);
@@ -2392,9 +2311,6 @@ html.reduced-motion {
 .data-disclosure[open] > .api-grid, .data-disclosure[open] > .cosmetics-grid { padding: 0 12px 12px; }
 button, a, summary, [role="button"] { touch-action: manipulation; }
 summary { min-height: 44px; }
-button.badge { color: inherit; font: inherit; text-align: left; }
-.badge-labels-off .badge[aria-expanded="true"] { z-index: 25; }
-.badge-labels-off .badge[aria-expanded="true"] .badge-copy { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1); }
 
 @media (min-width: 821px) and (max-width: 1080px) {
   .layout { grid-template-columns: 290px minmax(0, 1fr); }
@@ -2451,7 +2367,11 @@ button.badge { color: inherit; font: inherit; text-align: left; }
   .identity-block { grid-template-columns: minmax(0, 1fr); justify-items: start; text-align: left; gap: 12px; margin-top: -72px; }
   .identity-copy { width: 100%; padding: 4px 0; }
   .identity-copy h2 { font-size: 1.5rem; }
-  .badge-strip { justify-content: flex-start; gap: 2px; }
+  :root:not(.badge-labels-off) .badge-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+  }
+  :root:not(.badge-labels-off) .badge--wide-label { grid-column: 1 / -1; }
   .cosmetics-grid, .api-grid { grid-template-columns: minmax(0, 1fr); }
   .meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .meta-grid > .meta-cell:first-child, .meta-grid > .meta-cell:last-child { grid-column: 1 / -1; }
@@ -2477,30 +2397,39 @@ button.badge { color: inherit; font: inherit; text-align: left; }
   .action-row .action-btn { flex-basis: 100%; }
 }
 
-/* Touch users can read badge names without needing hover. */
-@media (hover: none), (pointer: coarse) {
-  .badge-labels-off .badge { width: auto; height: auto; min-height: 44px; max-width: 100%; padding: 6px 10px; }
-  .badge-labels-off .badge-copy { position: static; width: auto; max-width: 100%; padding: 0; border: 0; box-shadow: none; background: none; opacity: 1; visibility: visible; transform: none; white-space: normal; }
-  .badge-labels-off .badge-copy::after { display: none; }
-  .badge-labels-off .badge-detail { display: none; }
-  .badge-labels-off .badge[aria-expanded="true"] .badge-copy { transform: none; }
-  .badge-labels-off .badge[aria-expanded="true"] .badge-detail { display: block; }
+/* Keep the highlight inside the surface the browser hit-tests. */
+[data-pointer-lit]:hover:not(:disabled, .is-copied),
+#searchId[data-pointer-lit]:hover:not([aria-invalid="true"]) {
+  position: relative;
+  box-shadow:
+    inset 0 0 0 1px var(--pointer-edge),
+    inset 0 0 20px var(--pointer-halo),
+    var(--pointer-rest-shadow, 0 0 transparent);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .badge-labels-off .badge.is-dismissed .badge-copy { opacity: 0; visibility: hidden; }
+.panel[data-pointer-lit]:hover {
+  --pointer-rest-shadow: var(--shadow);
 }
 
-/* Paint the glow inside the hovered control so it follows the control's visibility and clipping. */
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root:where(:not(.pointer-effects-off, .reduced-motion, .touch-input))
-  :where(.nav-btn, .round-btn, .mode-btn, #searchId, .primary-btn, .ghost-btn, .recent-item,
-    .badge, .copyable, .action-btn, .mini-btn, .feature-pill, .help-link, .icon-btn, .avatar-wrap--interactive, summary):hover:not(:disabled, :focus-visible, .is-copied) {
-    box-shadow: inset 0 0 0 1px var(--hover-ring), inset 0 0 14px var(--hover-glow);
+.avatar-wrap--interactive[data-pointer-lit]:hover .avatar-img {
+  filter: brightness(1.1);
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root:not(.reduced-motion) [data-pointer-lit]:hover:not(:disabled, .is-copied)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    padding: 2px;
+    border-radius: inherit;
+    background: radial-gradient(108px circle at var(--pointer-x, 50%) var(--pointer-y, 50%), var(--pointer-highlight), transparent);
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
   }
 
-  :root:where(:not(.pointer-effects-off, .reduced-motion, .touch-input)) .avatar-wrap--interactive:hover .avatar-img {
-    filter: brightness(1.1);
+  :root:not(.reduced-motion) #searchId[data-pointer-lit]:hover {
+    background-image: radial-gradient(105px circle at var(--pointer-x, 50%) var(--pointer-y, 50%), var(--pointer-halo), transparent);
   }
 }
 
@@ -2513,6 +2442,7 @@ button.badge { color: inherit; font: inherit; text-align: left; }
   .panel, .recent-item, .mode-btn, .primary-btn, .ghost-btn, .action-btn, .nav-btn, .round-btn, .settings-panel, .captcha-card, .badge { border: 1px solid CanvasText; }
   .intro h1 span { color: LinkText; }
   .color-swatch, .switch-ui::after { forced-color-adjust: none; }
+  [data-pointer-lit]:hover:not(:disabled, .is-copied) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
 @media print {

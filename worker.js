@@ -1,5 +1,5 @@
 const DISCORD_API_VERSION = 10;
-const APP_VERSION = '1.6';
+const APP_VERSION = '1.6.1';
 const PROJECT_URL = 'https://github.com/The-Unnamed-Official/Discord-API-Search';
 const DEFAULT_ORIGIN = 'https://discord-id-hub.info';
 const TURNSTILE_ACTION = 'discord_lookup';
