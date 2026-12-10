@@ -1,8 +1,17 @@
-# Discord ID Hub v1.5
+# Discord ID Hub v1.6
 
-A lightweight, unofficial lookup for public Discord users and servers. The static website uses a Cloudflare Worker so the Discord bot token stays on the server. This release skips v1.3 and v1.4.
+A lightweight, unofficial lookup for public Discord users and servers. The static website uses a Cloudflare Worker so the Discord bot token stays on the server.
+
+## v1.6
+
+- Hover glow is drawn inside the control under the pointer. Closed disclosures, hidden controls, and content covered by verification use the browser’s layout and hit testing. Keyboard focus has its own visible ring.
+- Refreshed light and dark themes, lookup controls, and result states. The help panel opens below the lookup form with desktop and mobile steps for copying IDs, troubleshooting, and keyboard shortcuts.
+- Removed the pointer canvas and its JavaScript animation loop. Raw JSON is formatted when its disclosure first opens, and Turnstile connects when verification is needed.
+- Added the asynchronous Google AdSense script to the page head.
 
 ## v1.5
+
+This release skipped v1.3 and v1.4.
 
 - Reworked layout, typography, and surfaces for desktop, tablets, and phones, including narrow screens, landscape layouts, safe areas, and zoom.
 - Dark is the default theme on first visit. A saved light-theme choice is respected. Profile cards use Discord-inspired neutral surfaces, banner/avatar overlap, compact badges, and presence indicators only when presence data is available.
@@ -22,7 +31,6 @@ A lightweight, unofficial lookup for public Discord users and servers. The stati
 index.html           Page structure and metadata
 assets/css/app.css   Themes, components, responsive layouts
 assets/js/app.js     Lookup, rendering, settings, keyboard controls
-assets/js/effects.js Pointer glow and avatar animation scheduler
 assets/js/media.js   Media visibility and playback lifecycle
 assets/images/       Icons and branding used by the page
 worker.js            Discord proxy and Turnstile verification
@@ -49,7 +57,7 @@ With Node 22 or newer, `npm run check` checks the JavaScript syntax. The same ch
 | `R` | Toggle reduced motion |
 | `H` | Show or hide help |
 | `S` | Open or close settings |
-| `Esc` | Close verification, settings, or expanded badge details |
+| `Esc` | Close verification, settings, focused help, or expanded badge details |
 
 Single-letter shortcuts are inactive while typing. Standard Tab and Shift Tab navigation work throughout the page. Verification keeps focus in its dialog and restores it on close. System reduced-motion preferences are respected.
 
@@ -77,7 +85,7 @@ npx wrangler secret put CAPTCHA_SESSION_SECRET
 npx wrangler deploy
 ```
 
-`wrangler.toml` retains the `discord-api-search` Worker and production origin. Publish `index.html`, `assets/`, and `CNAME` through the existing GitHub Pages configuration. After deploying both parts, `/api/ping` should report `app_version: "1.5"` and `captcha_enabled: true`. Verify both example lookups, verification, and shared URLs on the production origin.
+`wrangler.toml` retains the `discord-api-search` Worker and production origin. Publish `index.html`, `assets/`, and `CNAME` through the existing GitHub Pages configuration. After deploying both parts, `/api/ping` should report `app_version: "1.6"` and `captcha_enabled: true`. Verify both example lookups, verification, and shared URLs on the production origin.
 
 ## Data availability
 
