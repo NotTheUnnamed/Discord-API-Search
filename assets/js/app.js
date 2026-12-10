@@ -17,6 +17,14 @@ const EXAMPLES = {
   guild: '1263989148092469259'
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const forcedColors = matchMedia('(forced-colors: active)');
+const HOVER_SURFACES = [
+  '.nav-btn', '.round-btn', '.mode-btn', '#searchId', '.primary-btn', '.ghost-btn',
+  '.recent-item', '.badge', '.copyable', '.action-btn', '.mini-btn', '.feature-pill',
+  '.help-link', '.icon-btn', '.avatar-wrap--interactive', 'summary', '.panel',
+  '.metric', '.meta-cell:not(.meta-cell--split)', '.api-field', '.activity-card',
+  '.cosmetic-card', '.feature-detail'
+].join(',');
 
 const state = {
   mode: 'user',
@@ -45,6 +53,9 @@ const state = {
 };
 
 let media;
+let litSurface = null;
+let pointerFrame = 0;
+let pointerX, pointerY;
 const cache = new Map();
 const guildTagCache = new Map();
 
@@ -692,17 +703,30 @@ function renderBadge(badge) {
   const icon = symbolicIcon || (src
     ? `<img class="badge-img" src="${escapeAttr(src)}" alt="" loading="lazy" decoding="async" draggable="false" data-fallback-label="${escapeAttr(badge.code.slice(0, 4))}">`
     : `<span class="badge-fallback" aria-hidden="true">${escapeHTML(badge.code.slice(0, 4))}</span>`);
-  const detail = badge.detail ? `<span class="badge-detail">${escapeHTML(badge.detail)}</span>` : '';
   const kind = badge.kind ? ` badge--${String(badge.kind).replace(/[^a-z0-9_-]/gi, '')}` : '';
-  const title = badge.detail ? `${badge.name} — ${badge.detail}` : badge.name;
+  const name = escapeAttr(badge.name);
+  const wide = badge.name.length > 32 ? ' badge--wide-label' : '';
   return `
-    <button type="button" class="badge${kind}" aria-label="${escapeAttr(title)}" aria-expanded="false">
-      <span class="badge-icon">${icon}</span>
-      <span class="badge-copy">
-        <span class="badge-label">${escapeHTML(badge.name)}</span>
-        ${detail}
-      </span>
+    <button type="button" class="badge${kind}${wide}" aria-label="${name}" title="${name}" aria-expanded="false"
+      aria-controls="badgeDetails" data-badge-description="${escapeAttr(badge.detail || '')}">
+      <span class="badge-icon" aria-hidden="true">${icon}</span>
+      <span class="badge-label">${escapeHTML(badge.name)}</span>
     </button>
+  `;
+}
+
+function renderBadgeGroup(badges, label) {
+  return `
+    <div class="badge-group" role="group" aria-label="${escapeAttr(label)}">
+      <div class="badge-strip">${badges.map(renderBadge).join('')}</div>
+      <div class="badge-info" id="badgeDetails" hidden>
+        <div class="badge-info-copy">
+          <strong class="badge-info-name"></strong>
+          <p class="badge-info-description"></p>
+        </div>
+        <button type="button" class="icon-btn" data-action="close-badge" aria-label="Close badge details">&times;</button>
+      </div>
+    </div>
   `;
 }
 
@@ -879,9 +903,9 @@ function renderBadges(flags, user, guildDetails = null) {
   const allBadges = dedupeBadges([...accountBadges, ...badges, ...forwardedBadges]);
 
   if (!allBadges.length) {
-    return '<span class="muted-text">No public badges returned</span>';
+    return '<p class="badge-empty">No public badges returned</p>';
   }
-  return allBadges.map(renderBadge).join('');
+  return renderBadgeGroup(allBadges, 'Profile badges');
 }
 
 function renderActions(actions) {
@@ -1080,7 +1104,7 @@ function renderUserCard(user, guildDetails = null) {
         <div class="identity-copy">
           <h2>${escapeHTML(displayName)}</h2>
           <p>${escapeHTML(tag)}</p>
-          <div class="badge-strip" aria-label="Profile badges">${renderBadges(flags, user, guildDetails)}</div>
+          ${renderBadges(flags, user, guildDetails)}
         </div>
       </div>
 
@@ -1167,7 +1191,7 @@ function renderGuildCard(guild) {
         <div class="identity-copy">
           <h2>${escapeHTML(guild.name || 'Unknown guild')}</h2>
           <p>${escapeHTML(guild.description || 'No public description returned')}</p>
-          ${guildTagDisplay ? `<div class="badge-strip guild-tag-strip" aria-label="Guild tag">${renderBadge(guildTagDisplay)}</div>` : ''}
+          ${guildTagDisplay ? renderBadgeGroup([guildTagDisplay], 'Server tag') : ''}
         </div>
       </div>
 
@@ -1267,6 +1291,7 @@ function renderError(error, mode = state.mode) {
 function setResult(html, className = '', lookupData) {
   const card = $('#resultCard');
   if (!card) return;
+  if (card.contains(litSurface)) clearPointerGlow();
   card.className = `panel result-panel ${className}`.trim();
   card.setAttribute('aria-busy', className === 'loading' ? 'true' : 'false');
   card.innerHTML = html;
@@ -1712,6 +1737,7 @@ function requestCaptchaChallenge() {
   state.captcha.inertElements = $$('body > header, body > main, .quick-actions, #settingsPanel, body > footer')
     .filter(element => !element.hasAttribute('inert'));
   state.captcha.inertElements.forEach(element => element.setAttribute('inert', ''));
+  clearPointerGlow();
   stopAvatarMotion();
   dialog.hidden = false;
   dialog.removeAttribute('inert');
@@ -1869,7 +1895,14 @@ async function runSearch({ moveFocus = false } = {}) {
       if (guild && token === state.currentToken && mode === state.mode) {
         const badge = getPrimaryGuildBadge(data, guild);
         const target = $('.badge-strip .badge--server');
-        if (badge && target) target.outerHTML = renderBadge(badge);
+        if (badge && target) {
+          target.setAttribute('aria-label', badge.name);
+          target.title = badge.name;
+          target.dataset.badgeDescription = badge.detail;
+          target.classList.toggle('badge--wide-label', badge.name.length > 32);
+          $('.badge-label', target).textContent = badge.name;
+          if (target.getAttribute('aria-expanded') === 'true') showBadgeDetails(target, false);
+        }
       }
     }
   } catch (error) {
@@ -2046,6 +2079,27 @@ function animateAvatar(avatar) {
   ], { duration: 360, easing: 'cubic-bezier(.2, .75, .3, 1)' });
 }
 
+function showBadgeDetails(badge, reveal = true) {
+  const panel = $('#badgeDetails');
+  if (!panel) return;
+  $('button.badge[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false');
+  $('.badge-info-name', panel).textContent = badge.getAttribute('aria-label');
+  const description = $('.badge-info-description', panel);
+  description.textContent = badge.dataset.badgeDescription;
+  description.hidden = !description.textContent;
+  badge.setAttribute('aria-expanded', 'true');
+  panel.hidden = false;
+  if (reveal) panel.scrollIntoView({ block: 'nearest' });
+}
+
+function closeBadgeDetails(restoreFocus = false) {
+  const badge = $('button.badge[aria-expanded="true"]');
+  if (!badge) return;
+  badge.setAttribute('aria-expanded', 'false');
+  $('#badgeDetails').hidden = true;
+  if (restoreFocus) badge.focus({ preventScroll: true });
+}
+
 function loadSettings() {
   let stored = {};
   try {
@@ -2088,6 +2142,7 @@ function applySettings(persist = true) {
   if (autoToggle) autoToggle.checked = Boolean(state.settings.autoSearch);
   if (badgeToggle) badgeToggle.checked = Boolean(state.settings.badgeLabels);
   if (pointerToggle) pointerToggle.checked = state.settings.pointerEffects;
+  if (!state.settings.pointerEffects) clearPointerGlow();
   if (state.settings.reduceMotion || !state.settings.pointerEffects) stopAvatarMotion();
   media?.sync();
   if (persist) saveSettings();
@@ -2105,8 +2160,44 @@ function announce(message, tone = 'info') {
   }, 3200);
 }
 
-function updatePointerInput(event) {
-  document.documentElement.classList.toggle('touch-input', event.pointerType === 'touch');
+function clearPointerGlow() {
+  if (pointerFrame) cancelAnimationFrame(pointerFrame);
+  pointerFrame = 0;
+  if (!litSurface) return;
+  litSurface.removeAttribute('data-pointer-lit');
+  litSurface.style.removeProperty('--pointer-x');
+  litSurface.style.removeProperty('--pointer-y');
+  litSurface = null;
+}
+
+function paintPointerGlow() {
+  pointerFrame = 0;
+  if (!litSurface?.isConnected || !litSurface.matches(':hover')) {
+    clearPointerGlow();
+    return;
+  }
+  const bounds = litSurface.getBoundingClientRect();
+  litSurface.style.setProperty('--pointer-x', `${Math.round(pointerX - bounds.left)}px`);
+  litSurface.style.setProperty('--pointer-y', `${Math.round(pointerY - bounds.top)}px`);
+}
+
+function updatePointerGlow(event) {
+  const surface = state.settings.pointerEffects && event.pointerType !== 'touch'
+    ? event.target.closest?.(HOVER_SURFACES)
+    : null;
+  if (!surface || surface.matches(':disabled, [aria-disabled="true"]')) {
+    clearPointerGlow();
+    return;
+  }
+  if (surface !== litSurface) {
+    clearPointerGlow();
+    litSurface = surface;
+    surface.setAttribute('data-pointer-lit', '');
+  }
+  if (state.settings.reduceMotion || reducedMotion.matches || forcedColors.matches) return;
+  pointerX = event.clientX;
+  pointerY = event.clientY;
+  if (!pointerFrame) pointerFrame = requestAnimationFrame(paintPointerGlow);
 }
 
 function bindEvents() {
@@ -2149,10 +2240,8 @@ function bindEvents() {
     if (avatar) animateAvatar(avatar);
     const badge = event.target.closest('button.badge');
     if (badge) {
-      const expanded = badge.getAttribute('aria-expanded') !== 'true';
-      $$('button.badge[aria-expanded="true"]').forEach(item => item.setAttribute('aria-expanded', 'false'));
-      badge.setAttribute('aria-expanded', String(expanded));
-      badge.classList.toggle('is-dismissed', !expanded);
+      if (badge.getAttribute('aria-expanded') === 'true') closeBadgeDetails();
+      else showBadgeDetails(badge);
     }
     const actionTarget = event.target.closest('[data-action]');
     if (!actionTarget) return;
@@ -2167,6 +2256,7 @@ function bindEvents() {
     if (action === 'recent-search') runRecentSearch(actionTarget);
     if (action === 'clear-history') clearRecentSearches();
     if (action === 'share-lookup') shareCurrentLookup(actionTarget);
+    if (action === 'close-badge') closeBadgeDetails(true);
     if (action === 'close-help') toggleHelp();
     if (action === 'close-settings') toggleSettings(false, true);
     if (action === 'cancel-captcha') closeCaptcha(false);
@@ -2270,8 +2360,6 @@ function bindEvents() {
     }
 
     if (event.key === 'Escape') {
-      $$('button.badge[aria-expanded="true"]').forEach(item => item.setAttribute('aria-expanded', 'false'));
-      target.closest?.('button.badge')?.classList.add('is-dismissed');
       if (captchaOpen) {
         closeCaptcha(false);
         return;
@@ -2279,6 +2367,7 @@ function bindEvents() {
       const settings = $('#settingsPanel');
       if (settings && !settings.hidden) toggleSettings(false, true);
       else if ($('#helpPanel')?.contains(target)) toggleHelp();
+      else closeBadgeDetails(Boolean($('#badgeDetails')?.contains(target)));
       return;
     }
 
@@ -2317,23 +2406,22 @@ function bindEvents() {
     }
   });
 
-  document.addEventListener('pointerover', updatePointerInput, { passive: true });
+  document.addEventListener('pointerover', updatePointerGlow, { passive: true });
+  document.addEventListener('pointermove', updatePointerGlow, { passive: true });
+  document.addEventListener('pointerout', event => {
+    if (litSurface && !(event.relatedTarget instanceof Node && litSurface.contains(event.relatedTarget))) clearPointerGlow();
+  }, { passive: true });
   document.addEventListener('pointerdown', event => {
-    updatePointerInput(event);
-    if (!event.target.closest('button.badge')) {
-      $$('button.badge[aria-expanded="true"]').forEach(item => item.setAttribute('aria-expanded', 'false'));
-    }
+    if (event.pointerType === 'touch') clearPointerGlow();
+    if (!event.target.closest('.badge-group')) closeBadgeDetails();
     const panel = $('#settingsPanel');
     const fab = $('#settingsFab');
     if (!panel || panel.hidden) return;
     if (panel.contains(event.target) || fab?.contains(event.target)) return;
     toggleSettings(false);
   });
-  document.addEventListener('focusin', event => event.target.closest('button.badge')?.classList.remove('is-dismissed'));
-  document.addEventListener('pointerout', event => {
-    const badge = event.target.closest?.('button.badge');
-    if (badge && !(event.relatedTarget instanceof Node && badge.contains(event.relatedTarget))) badge.classList.remove('is-dismissed');
-  });
+  window.addEventListener('blur', clearPointerGlow);
+  window.addEventListener('pagehide', clearPointerGlow);
 }
 
 function init() {

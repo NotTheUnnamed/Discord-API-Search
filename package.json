@@ -1,6 +1,6 @@
 {
   "name": "discord-id-hub",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "description": "Static Discord snowflake lookup with a Cloudflare Worker proxy.",
   "type": "module",
