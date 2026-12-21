@@ -1,6 +1,11 @@
-# Discord ID Hub v1.6.1
+# Discord ID Hub v1.6.2
 
 A lightweight, unofficial lookup for public Discord users and servers. The static website uses a Cloudflare Worker so the Discord bot token stays on the server.
+
+## v1.6.2
+
+- A 240 px flashlight softly illuminates nearby cards and controls, including when the pointer is in the gap between them. The setting is under Settings, and the effect pauses during verification, reduced motion, and forced colors.
+- Missing or rejected bot credentials show a service error. Verification retries discard superseded attempts, changing the ID cancels its pending lookup, and rate-limit responses show Discord's retry time.
 
 ## v1.6.1
 
@@ -92,7 +97,9 @@ npx wrangler secret put CAPTCHA_SESSION_SECRET
 npx wrangler deploy
 ```
 
-`wrangler.toml` configures the `discord-api-search` Worker and production origin. GitHub Pages serves `index.html`, `ads.txt`, `assets/`, and `CNAME` from the root of the `published` branch. After deploying the Worker, `/api/ping` should report `app_version: "1.6.1"` and `captcha_enabled: true`. Verify both example lookups, verification, and shared URLs on the production origin.
+When Discord resets the token, replace and deploy the existing `BOT_TOKEN` secret for `discord-api-search` under **Settings → Variables and Secrets** in Cloudflare. You can also run `npx wrangler secret put BOT_TOKEN` from this checkout and paste the raw token at the prompt to deploy the secret immediately. Run a user lookup after completing verification to confirm the new token works.
+
+`wrangler.toml` configures the `discord-api-search` Worker and production origin. GitHub Pages serves `index.html`, `ads.txt`, `assets/`, and `CNAME` from the root of the `published` branch. After deploying the Worker code, `/api/ping` should report `app_version: "1.6.2"` and `captcha_enabled: true`. Verify both example lookups, verification, and shared URLs on the production origin.
 
 ## Data availability
 
