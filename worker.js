@@ -1,5 +1,5 @@
 const DISCORD_API_VERSION = 10;
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.6.2';
 const PROJECT_URL = 'https://github.com/The-Unnamed-Official/Discord-API-Search';
 const DEFAULT_ORIGIN = 'https://discord-id-hub.info';
 const TURNSTILE_ACTION = 'discord_lookup';
@@ -57,7 +57,15 @@ export default {
       }, 403);
     }
 
-    if (!env.BOT_TOKEN) return json(request, env, { error: 'Server missing BOT_TOKEN.' }, 500);
+    const botToken = typeof env.BOT_TOKEN === 'string'
+      ? env.BOT_TOKEN.trim().replace(/^Bot\s+/i, '')
+      : '';
+    if (!botToken) {
+      return json(request, env, {
+        code: 'BOT_TOKEN_MISSING',
+        error: 'The lookup bot is temporarily unavailable.'
+      }, 503);
+    }
 
     const id = (userMatch || guildMatch)[1];
     const route = userMatch ? `users/${id}` : `guilds/${id}`;
@@ -67,15 +75,24 @@ export default {
     try {
       const upstream = await fetch(`https://discord.com/api/v${DISCORD_API_VERSION}/${route}${query}`, {
         signal: deadline.signal,
+        redirect: 'error',
         headers: {
-          Authorization: `Bot ${env.BOT_TOKEN}`,
+          Authorization: `Bot ${botToken}`,
           'User-Agent': `DiscordBot (${PROJECT_URL}, ${APP_VERSION})`
         }
       });
+      if (upstream.status === 401) {
+        await upstream.body?.cancel();
+        return json(request, env, {
+          code: 'BOT_TOKEN_REJECTED',
+          error: 'The lookup bot is temporarily unavailable.'
+        }, 503);
+      }
       const body = await upstream.text();
       const headers = new Headers(corsHeaders(request, env));
       headers.set('Content-Type', upstream.headers.get('Content-Type') || 'application/json');
       headers.set('Cache-Control', upstream.ok ? 'private, max-age=60' : 'no-store');
+      headers.append('Vary', 'X-Captcha-Session');
       const retryAfter = upstream.headers.get('Retry-After');
       if (retryAfter) headers.set('Retry-After', retryAfter);
       return new Response(body, { status: upstream.status, headers });

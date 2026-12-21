@@ -18,10 +18,12 @@ const EXAMPLES = {
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const forcedColors = matchMedia('(forced-colors: active)');
-const HOVER_SURFACES = [
-  '.nav-btn', '.round-btn', '.mode-btn', '#searchId', '.primary-btn', '.ghost-btn',
+const REVEAL_RADIUS = 240;
+const REVEAL_SURFACES = [
+  '.nav-btn', '.round-btn', '.mode-btn', '.search-field', '.primary-btn', '.ghost-btn',
   '.recent-item', '.badge', '.copyable', '.action-btn', '.mini-btn', '.feature-pill',
-  '.help-link', '.icon-btn', '.avatar-wrap--interactive', 'summary', '.panel',
+  '.help-link', '.help-trigger', '.text-btn', '.icon-btn', '.avatar-wrap--interactive',
+  'summary', '.panel', '.settings-panel', '.switch-row',
   '.metric', '.meta-cell:not(.meta-cell--split)', '.api-field', '.activity-card',
   '.cosmetic-card', '.feature-detail'
 ].join(',');
@@ -48,14 +50,15 @@ const state = {
     pendingPromise: null,
     resolvePending: null,
     challengeId: 0,
+    widgetController: null,
     verifyController: null
   }
 };
 
 let media;
-let litSurface = null;
+let litSurfaces = new Set();
 let pointerFrame = 0;
-let pointerX, pointerY;
+let pointerPosition = null;
 const cache = new Map();
 const guildTagCache = new Map();
 
@@ -211,7 +214,7 @@ function snowflakeToDate(id) {
 
 function snowflakeAge(id) {
   const date = snowflakeToDate(id);
-  if (!date) return 'Unknown';
+  if (!date || Number.isNaN(date.getTime())) return 'Unknown';
   const days = Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000));
   if (days < 31) return `${days} days`;
   const months = Math.floor(days / 30.4375);
@@ -1263,10 +1266,20 @@ function emptyCard(mode = state.mode) {
 function renderError(error, mode = state.mode) {
   const config = MODE_CONFIG[mode] || MODE_CONFIG.user;
   const detail = parseErrorDetail(error);
-  const title = error.status === 404 ? config.notFound
-    : error.status === 429 ? 'Discord rate limit reached.'
-    : error.status ? `HTTP ${error.status}` : 'Network error.';
   const guildInvite = mode === 'guild' && (detail.code === 10004 || detail.code === 50001);
+  const botUnavailable = error.status === 401 || detail.code === 'BOT_TOKEN_MISSING' ||
+    detail.code === 'BOT_TOKEN_REJECTED';
+  const verificationRequired = error.status === 403 && error.data?.captcha_required;
+  const title = botUnavailable ? 'Lookup bot unavailable.'
+    : guildInvite ? 'Server unavailable.'
+    : verificationRequired ? 'Verification session unavailable.'
+    : error.status === 404 ? config.notFound
+    : error.status === 429 ? 'Discord rate limit reached.'
+    : error.status ? `HTTP ${error.status}` : 'Lookup failed.';
+  const message = botUnavailable ? 'The lookup service could not connect to Discord. Try again later.'
+    : guildInvite ? 'Check the server ID and make sure the lookup bot has joined the server.'
+    : verificationRequired ? 'Retry the lookup to start a new verification session.'
+    : detail.message;
   const retry = state.lastSearch ? '<button type="button" class="primary-btn compact" data-action="retry">Retry</button>' : '';
   const invite = guildInvite
     ? `<a class="primary-btn compact" href="${BOT_INVITE_URL}" target="_blank" rel="noopener">Invite bot</a>`
@@ -1275,11 +1288,11 @@ function renderError(error, mode = state.mode) {
   return `
     <div class="error-card">
       <span class="error-code">${escapeHTML(error.status || 'ERR')}</span>
-      <h2>${escapeHTML(guildInvite ? 'The bot is not in that guild yet.' : title)}</h2>
-      <p>${escapeHTML(detail.message || error.message || 'Request failed.')}</p>
+      <h2>${escapeHTML(title)}</h2>
+      <p>${escapeHTML(message)}</p>
       <div class="action-row centered">${invite}${retry}</div>
       ${error.body ? `
-        <details class="raw-block" open>
+        <details class="raw-block">
           <summary><span>Response details</span><span class="chevron" aria-hidden="true"></span></summary>
           <pre>${escapeHTML(error.body)}</pre>
         </details>
@@ -1291,7 +1304,6 @@ function renderError(error, mode = state.mode) {
 function setResult(html, className = '', lookupData) {
   const card = $('#resultCard');
   if (!card) return;
-  if (card.contains(litSurface)) clearPointerGlow();
   card.className = `panel result-panel ${className}`.trim();
   card.setAttribute('aria-busy', className === 'loading' ? 'true' : 'false');
   card.innerHTML = html;
@@ -1308,16 +1320,24 @@ function setResult(html, className = '', lookupData) {
   media?.bind(card);
 }
 
-function setMode(mode, reset = true, announceChange = true) {
-  if (!MODE_CONFIG[mode]) return;
+function cancelSearch() {
   clearTimeout(state.autoSearchTimer);
   state.autoSearchTimer = null;
-  if (reset && state.abortController) {
-    state.abortController.abort();
-    state.abortController = null;
-    state.currentToken += 1;
-    setSearchLoading(false);
-  }
+  state.abortController?.abort();
+  state.abortController = null;
+  state.currentToken += 1;
+  setSearchLoading(false);
+}
+
+function resetLookup() {
+  state.lastSearch = null;
+  clearLookupUrl();
+  setResult(emptyCard(state.mode), 'empty');
+}
+
+function setMode(mode, reset = true, announceChange = true) {
+  if (!Object.hasOwn(MODE_CONFIG, mode)) return;
+  if (reset) cancelSearch();
   state.mode = mode;
   $('#lookupPanel')?.setAttribute('aria-labelledby', `${mode}Tab`);
   $$('.mode-btn').forEach(button => {
@@ -1332,11 +1352,7 @@ function setMode(mode, reset = true, announceChange = true) {
   if (input) input.placeholder = `e.g. ${EXAMPLES[mode]}`;
   if (label) label.textContent = MODE_CONFIG[mode].input;
   if (helper) helper.textContent = MODE_CONFIG[mode].helper;
-  if (reset) {
-    state.lastSearch = null;
-    clearLookupUrl();
-    setResult(emptyCard(mode), 'empty');
-  }
+  if (reset) resetLookup();
   syncSearchControls();
   if (announceChange) announce(`${MODE_CONFIG[mode].label} lookup selected`, 'ok');
 }
@@ -1410,7 +1426,8 @@ function revealResult(moveFocus = false) {
   if (!card) return;
   card.focus({ preventScroll: true });
   if (window.matchMedia('(max-width: 820px)').matches) {
-    card.scrollIntoView({ behavior: state.settings.reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    const reduce = state.settings.reduceMotion || reducedMotion.matches;
+    card.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
   }
 }
 
@@ -1438,7 +1455,7 @@ function readLookupUrl() {
     const url = new URL(window.location.href);
     const mode = url.searchParams.get('type');
     const id = extractSnowflake(url.searchParams.get('id'));
-    if (MODE_CONFIG[mode] && validateSnowflake(id)) return { mode, id };
+    if (Object.hasOwn(MODE_CONFIG, mode) && validateSnowflake(id)) return { mode, id };
   } catch {}
   return null;
 }
@@ -1449,7 +1466,7 @@ function loadRecentSearches() {
     stored = JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY) || '[]');
   } catch {}
   state.recentSearches = Array.isArray(stored)
-    ? stored.filter(item => MODE_CONFIG[item?.mode] && validateSnowflake(String(item?.id || ''))).slice(0, MAX_RECENT_SEARCHES)
+    ? stored.filter(item => Object.hasOwn(MODE_CONFIG, item?.mode) && validateSnowflake(String(item?.id || ''))).slice(0, MAX_RECENT_SEARCHES)
     : [];
   renderRecentSearches();
 }
@@ -1500,7 +1517,7 @@ function clearRecentSearches() {
 function runRecentSearch(button) {
   const mode = button.dataset.mode;
   const id = extractSnowflake(button.dataset.id);
-  if (!MODE_CONFIG[mode] || !validateSnowflake(id)) return;
+  if (!Object.hasOwn(MODE_CONFIG, mode) || !validateSnowflake(id)) return;
   setMode(mode, false);
   const input = $('#searchId');
   if (input) input.value = id;
@@ -1573,16 +1590,36 @@ function setCaptchaFeedback(message = '', tone = '') {
 function retryCaptcha() {
   if (!state.captcha.pendingPromise) return;
   $('[data-action="cancel-captcha"]')?.focus({ preventScroll: true });
-  const challengeId = state.captcha.challengeId;
+  startCaptchaAttempt();
+}
+
+function resetCaptchaAttempt() {
+  state.captcha.challengeId += 1;
+  state.captcha.widgetController?.abort();
+  state.captcha.widgetController = null;
   state.captcha.verifyController?.abort();
   state.captcha.verifyController = null;
   if (state.captcha.widgetId != null) {
     try { window.turnstile?.remove(state.captcha.widgetId); } catch {}
     state.captcha.widgetId = null;
   }
-  prepareCaptchaWidget(challengeId).catch(error => {
-    if (challengeId === state.captcha.challengeId) setCaptchaFeedback(error.message, 'error');
+}
+
+function startCaptchaAttempt() {
+  resetCaptchaAttempt();
+  const challengeId = state.captcha.challengeId;
+  const controller = new AbortController();
+  state.captcha.widgetController = controller;
+  prepareCaptchaWidget(challengeId, controller.signal).catch(error => {
+    if (isCurrentCaptchaAttempt(challengeId)) setCaptchaFeedback(error.message, 'error');
+  }).finally(() => {
+    controller.abort();
+    if (state.captcha.widgetController === controller) state.captcha.widgetController = null;
   });
+}
+
+function isCurrentCaptchaAttempt(challengeId) {
+  return state.captcha.pendingPromise && challengeId === state.captcha.challengeId;
 }
 
 let turnstileLoader;
@@ -1629,17 +1666,21 @@ async function fetchWithTimeout(url, options = {}, timeout = 15000) {
   }
 }
 
-async function getCaptchaConfig() {
-  const { response, body } = await fetchWithTimeout(`${API_BASE}/captcha/config`, { cache: 'no-store' });
+async function getCaptchaConfig(signal) {
+  const { response, body } = await fetchWithTimeout(`${API_BASE}/captcha/config`, { cache: 'no-store', signal });
   let data = {};
   try { data = JSON.parse(body) || {}; } catch {}
-  if (!response.ok || !data.enabled || !data.site_key) {
+  if (!response.ok) {
+    throw new Error(data.message || data.error || 'Verification service is temporarily unavailable.');
+  }
+  if (!data.enabled || typeof data.site_key !== 'string' || !data.site_key) {
     throw new Error(data.message || data.error || 'Human verification is not configured on the API worker.');
   }
   return data;
 }
 
 function closeCaptcha(success = false) {
+  resetCaptchaAttempt();
   const dialog = $('#captchaDialog');
   if (dialog) {
     dialog.hidden = true;
@@ -1652,15 +1693,7 @@ function closeCaptcha(success = false) {
   const returnFocus = state.captcha.returnFocus;
   state.captcha.returnFocus = null;
   if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
-  state.captcha.challengeId += 1;
-  state.captcha.verifyController?.abort();
-  state.captcha.verifyController = null;
-  if (state.captcha.widgetId != null && window.turnstile?.remove) {
-    try {
-      window.turnstile.remove(state.captcha.widgetId);
-    } catch {}
-  }
-  state.captcha.widgetId = null;
+  if (document.activeElement === document.body) $('#searchId')?.focus({ preventScroll: true });
   const resolve = state.captcha.resolvePending;
   state.captcha.resolvePending = null;
   state.captcha.pendingPromise = null;
@@ -1668,7 +1701,7 @@ function closeCaptcha(success = false) {
 }
 
 async function verifyCaptchaToken(challengeToken, challengeId) {
-  if (challengeId !== state.captcha.challengeId || !state.captcha.pendingPromise) return;
+  if (!isCurrentCaptchaAttempt(challengeId)) return;
   state.captcha.verifyController?.abort();
   const controller = new AbortController();
   state.captcha.verifyController = controller;
@@ -1682,7 +1715,8 @@ async function verifyCaptchaToken(challengeToken, challengeId) {
     });
     let data = {};
     try { data = JSON.parse(body) || {}; } catch {}
-    if (controller.signal.aborted || state.captcha.verifyController !== controller || challengeId !== state.captcha.challengeId || !state.captcha.pendingPromise) return;
+    if (controller.signal.aborted || state.captcha.verifyController !== controller ||
+        !isCurrentCaptchaAttempt(challengeId)) return;
     if (!response.ok || typeof data.session_token !== 'string' || !data.session_token || !Number.isFinite(data.expires_at) || data.expires_at <= Date.now()) {
       throw new Error(data.message || data.error || 'Verification was not accepted. Please try again.');
     }
@@ -1693,23 +1727,22 @@ async function verifyCaptchaToken(challengeToken, challengeId) {
   } catch (error) {
     if (error.name === 'AbortError' || controller.signal.aborted || state.captcha.verifyController !== controller) return;
     setCaptchaFeedback(error.message || 'Verification failed. Please try again.', 'error');
-    if (state.captcha.widgetId != null && window.turnstile?.reset) {
-      try {
-        window.turnstile.reset(state.captcha.widgetId);
-      } catch {}
-    }
   } finally {
     if (state.captcha.verifyController === controller) state.captcha.verifyController = null;
   }
 }
 
-async function prepareCaptchaWidget(challengeId) {
+async function prepareCaptchaWidget(challengeId, signal) {
   setCaptchaFeedback('Loading secure verification...', 'info');
-  const [config, turnstile] = await Promise.all([getCaptchaConfig(), waitForTurnstile()]);
-  if (challengeId !== state.captcha.challengeId || !state.captcha.pendingPromise) return;
+  const [config, turnstile] = await Promise.all([getCaptchaConfig(signal), waitForTurnstile()]);
+  if (!isCurrentCaptchaAttempt(challengeId)) return;
   const container = $('#turnstileWidget');
   if (!container) throw new Error('Verification container is unavailable.');
   container.innerHTML = '';
+  setCaptchaFeedback();
+  const showChallengeError = message => {
+    if (isCurrentCaptchaAttempt(challengeId)) setCaptchaFeedback(message, 'error');
+  };
   state.captcha.widgetId = turnstile.render(container, {
     sitekey: config.site_key,
     theme: state.settings.theme,
@@ -1717,10 +1750,9 @@ async function prepareCaptchaWidget(challengeId) {
     appearance: 'always',
     action: 'discord_lookup',
     callback: token => verifyCaptchaToken(token, challengeId),
-    'expired-callback': () => setCaptchaFeedback('The challenge expired. Please complete it again.', 'warn'),
-    'error-callback': () => setCaptchaFeedback('The challenge could not run. Please retry.', 'error')
+    'expired-callback': () => showChallengeError('The challenge expired. Please try again.'),
+    'error-callback': () => showChallengeError('The challenge could not run. Please retry.')
   });
-  setCaptchaFeedback();
 }
 
 function requestCaptchaChallenge() {
@@ -1731,8 +1763,6 @@ function requestCaptchaChallenge() {
   state.captcha.pendingPromise = new Promise(resolve => {
     state.captcha.resolvePending = resolve;
   });
-  state.captcha.challengeId += 1;
-  const challengeId = state.captcha.challengeId;
   state.captcha.returnFocus = document.activeElement;
   state.captcha.inertElements = $$('body > header, body > main, .quick-actions, #settingsPanel, body > footer')
     .filter(element => !element.hasAttribute('inert'));
@@ -1744,9 +1774,7 @@ function requestCaptchaChallenge() {
   dialog.setAttribute('aria-hidden', 'false');
   document.body.classList.add('captcha-open');
   requestAnimationFrame(() => $('[data-action="cancel-captcha"]', dialog)?.focus({ preventScroll: true }));
-  prepareCaptchaWidget(challengeId).catch(error => {
-    if (challengeId === state.captcha.challengeId) setCaptchaFeedback(error.message, 'error');
-  });
+  startCaptchaAttempt();
   return state.captcha.pendingPromise;
 }
 
@@ -1763,7 +1791,7 @@ async function fetchDiscord(mode, id, signal) {
   const path = mode === 'guild' ? `guilds/${id}?with_counts=true` : `users/${id}`;
   const captchaSession = getCaptchaSessionToken();
   const headers = captchaSession ? { 'X-Captcha-Session': captchaSession } : {};
-  const { response, body } = await fetchWithTimeout(`${API_BASE}/${path}`, { signal, headers });
+  const { response, body } = await fetchWithTimeout(`${API_BASE}/${path}`, { signal, headers, cache: 'no-store' });
   let data = null;
   try {
     data = body ? JSON.parse(body) : null;
@@ -1774,7 +1802,7 @@ async function fetchDiscord(mode, id, signal) {
     error.status = response.status;
     error.body = body;
     error.data = data;
-    error.retryAfter = response.headers.get('Retry-After') || response.headers.get('retry-after');
+    error.retryAfter = response.headers.get('Retry-After');
     throw error;
   }
 
@@ -1807,28 +1835,17 @@ async function fetchPrimaryGuildDetails(user, signal) {
 }
 
 function parseErrorDetail(error) {
-  if (error && error.data && typeof error.data === 'object') {
-    return {
-      code: error.data.code,
-      message: error.data.message || error.data.error || error.message
-    };
+  const { data, status, retryAfter } = error;
+  let message = data?.message || data?.error || error.message || 'Request failed.';
+  const seconds = Number(retryAfter ?? data?.retry_after);
+  if (status === 429 && Number.isFinite(seconds) && seconds > 0) {
+    const wait = Math.ceil(seconds);
+    message += ` Try again in ${wait} ${wait === 1 ? 'second' : 'seconds'}.`;
   }
-  if (error && error.body) {
-    try {
-      const parsed = JSON.parse(error.body);
-      return {
-        code: parsed.code,
-        message: parsed.message || parsed.error || error.message
-      };
-    } catch {}
-  }
-  if (error && error.status === 429 && error.retryAfter) {
-    return { message: `Retry after ${error.retryAfter} seconds.` };
-  }
-  return { message: error ? error.message : 'Unknown error.' };
+  return { code: data?.code, message };
 }
 
-async function runSearch({ moveFocus = false } = {}) {
+async function runSearch({ moveFocus = false, mayRefreshCaptcha = true } = {}) {
   clearTimeout(state.autoSearchTimer);
   state.autoSearchTimer = null;
   const input = $('#searchId');
@@ -1862,26 +1879,28 @@ async function runSearch({ moveFocus = false } = {}) {
   }
 
   if (!getCaptchaSessionToken()) {
-    if (state.abortController) state.abortController.abort();
-    state.abortController = null;
-    const gateToken = ++state.currentToken;
-    setSearchLoading(false);
+    const wasSearching = state.isSearching;
+    cancelSearch();
+    if (wasSearching) resetLookup();
+    const gateToken = state.currentToken;
     const verified = await requireCaptchaBeforeSearch();
     const inputStillMatches = extractSnowflake(input.value) === id;
     if (!verified || gateToken !== state.currentToken || mode !== state.mode || !inputStillMatches) return;
+    mayRefreshCaptcha = false;
   }
 
   state.lastSearch = { mode, id };
   updateLookupUrl(mode, id);
-  if (state.abortController) state.abortController.abort();
-  state.abortController = new AbortController();
+  state.abortController?.abort();
+  const controller = new AbortController();
+  state.abortController = controller;
   const token = ++state.currentToken;
   setSearchLoading(true);
   setResult(loadingCard(), 'loading');
   announce(`Searching ${MODE_CONFIG[mode].label.toLowerCase()} ${id}`, 'info');
 
   try {
-    const data = await fetchDiscord(mode, id, state.abortController.signal);
+    const data = await fetchDiscord(mode, id, controller.signal);
     if (token !== state.currentToken || mode !== state.mode) return;
     if (mode === 'user') rememberPrimaryGuildTag(data);
     setResult(mode === 'guild' ? renderGuildCard(data) : renderUserCard(data), `${mode}-result`, data);
@@ -1891,7 +1910,7 @@ async function runSearch({ moveFocus = false } = {}) {
     announce(`${MODE_CONFIG[mode].label} loaded`, 'ok');
     // A server tag's display name is optional enrichment; never hold up the profile for it.
     if (mode === 'user') {
-      const guild = await fetchPrimaryGuildDetails(data, state.abortController.signal);
+      const guild = await fetchPrimaryGuildDetails(data, controller.signal);
       if (guild && token === state.currentToken && mode === state.mode) {
         const badge = getPrimaryGuildBadge(data, guild);
         const target = $('.badge-strip .badge--server');
@@ -1910,13 +1929,16 @@ async function runSearch({ moveFocus = false } = {}) {
     if (token !== state.currentToken || mode !== state.mode) return;
     if (error.status === 403 && error.data?.captcha_required) {
       clearCaptchaSession();
-      setSearchLoading(false);
-      const verified = await requestCaptchaChallenge();
-      if (verified && token === state.currentToken && mode === state.mode) {
-        return runSearch({ moveFocus });
+      if (mayRefreshCaptcha) {
+        setSearchLoading(false);
+        const verified = await requestCaptchaChallenge();
+        if (token !== state.currentToken || mode !== state.mode) return;
+        if (verified && extractSnowflake(input.value) === id) {
+          return runSearch({ moveFocus, mayRefreshCaptcha: false });
+        }
+        resetLookup();
+        return;
       }
-      if (token === state.currentToken) setResult(emptyCard(mode), 'empty');
-      return;
     }
     setResult(renderError(error, mode), 'error');
     revealResult(moveFocus);
@@ -1938,21 +1960,14 @@ function retryLastSearch() {
 }
 
 function clearInput() {
-  clearTimeout(state.autoSearchTimer);
-  state.autoSearchTimer = null;
-  if (state.abortController) state.abortController.abort();
-  state.abortController = null;
-  state.currentToken += 1;
-  setSearchLoading(false);
+  cancelSearch();
   const input = $('#searchId');
   if (input) {
     input.value = '';
     input.focus();
   }
-  state.lastSearch = null;
-  clearLookupUrl();
   syncSearchControls();
-  setResult(emptyCard(state.mode), 'empty');
+  resetLookup();
   announce('Search cleared', 'info');
 }
 
@@ -2110,7 +2125,7 @@ function loadSettings() {
   const storedTheme = stored.theme === 'light' || stored.theme === 'dark' ? stored.theme : '';
   state.settings = {
     theme: storedTheme || 'dark',
-    reduceMotion: reducedMotion.matches || Boolean(stored.reduceMotion),
+    reduceMotion: Boolean(stored.reduceMotion),
     autoSearch: stored.autoSearch !== false,
     badgeLabels: stored.version === SETTINGS_VERSION ? Boolean(stored.badgeLabels) : false,
     pointerEffects: stored.pointerEffects !== false
@@ -2142,7 +2157,7 @@ function applySettings(persist = true) {
   if (autoToggle) autoToggle.checked = Boolean(state.settings.autoSearch);
   if (badgeToggle) badgeToggle.checked = Boolean(state.settings.badgeLabels);
   if (pointerToggle) pointerToggle.checked = state.settings.pointerEffects;
-  if (!state.settings.pointerEffects) clearPointerGlow();
+  if (!state.settings.pointerEffects || state.settings.reduceMotion || reducedMotion.matches) clearPointerGlow();
   if (state.settings.reduceMotion || !state.settings.pointerEffects) stopAvatarMotion();
   media?.sync();
   if (persist) saveSettings();
@@ -2160,44 +2175,100 @@ function announce(message, tone = 'info') {
   }, 3200);
 }
 
+function unlightSurface(surface) {
+  surface.removeAttribute('data-reveal');
+  surface.style.removeProperty('--reveal-x');
+  surface.style.removeProperty('--reveal-y');
+  surface.style.removeProperty('--reveal-scroll-x');
+  surface.style.removeProperty('--reveal-scroll-y');
+}
+
 function clearPointerGlow() {
+  pointerPosition = null;
   if (pointerFrame) cancelAnimationFrame(pointerFrame);
   pointerFrame = 0;
-  if (!litSurface) return;
-  litSurface.removeAttribute('data-pointer-lit');
-  litSurface.style.removeProperty('--pointer-x');
-  litSurface.style.removeProperty('--pointer-y');
-  litSurface = null;
+  litSurfaces.forEach(unlightSurface);
+  litSurfaces.clear();
 }
 
 function paintPointerGlow() {
   pointerFrame = 0;
-  if (!litSurface?.isConnected || !litSurface.matches(':hover')) {
-    clearPointerGlow();
-    return;
+  const { x, y } = pointerPosition;
+  const invalidField = $('#searchId[aria-invalid="true"]')?.parentElement;
+  const nearby = new Map();
+
+  // Read geometry first so painting one surface does not force layout for the next.
+  for (const surface of $$(REVEAL_SURFACES)) {
+    if (surface === invalidField || surface.matches(':disabled, [aria-disabled="true"]') ||
+        surface.closest('[hidden], [inert], details:not([open]) > :not(summary)')) continue;
+
+    const bounds = surface.getBoundingClientRect();
+    if (!bounds.width || !bounds.height || bounds.right <= 0 || bounds.bottom <= 0 ||
+        bounds.left >= window.innerWidth || bounds.top >= window.innerHeight) continue;
+    const dx = Math.max(bounds.left - x, x - bounds.right, 0);
+    const dy = Math.max(bounds.top - y, y - bounds.bottom, 0);
+    if (dx * dx + dy * dy >= REVEAL_RADIUS * REVEAL_RADIUS) continue;
+
+    nearby.set(surface, {
+      x: x - bounds.left - surface.clientLeft,
+      y: y - bounds.top - surface.clientTop,
+      scrollX: surface.scrollLeft,
+      scrollY: surface.scrollTop
+    });
   }
-  const bounds = litSurface.getBoundingClientRect();
-  litSurface.style.setProperty('--pointer-x', `${Math.round(pointerX - bounds.left)}px`);
-  litSurface.style.setProperty('--pointer-y', `${Math.round(pointerY - bounds.top)}px`);
+
+  for (const surface of litSurfaces) {
+    if (!nearby.has(surface)) unlightSurface(surface);
+  }
+  for (const [surface, position] of nearby) {
+    surface.style.setProperty('--reveal-x', `${position.x}px`);
+    surface.style.setProperty('--reveal-y', `${position.y}px`);
+    surface.style.setProperty('--reveal-scroll-x', `${position.scrollX}px`);
+    surface.style.setProperty('--reveal-scroll-y', `${position.scrollY}px`);
+    if (!litSurfaces.has(surface)) surface.setAttribute('data-reveal', '');
+  }
+  litSurfaces = new Set(nearby.keys());
 }
 
-function updatePointerGlow(event) {
-  const surface = state.settings.pointerEffects && event.pointerType !== 'touch'
-    ? event.target.closest?.(HOVER_SURFACES)
-    : null;
-  if (!surface || surface.matches(':disabled, [aria-disabled="true"]')) {
-    clearPointerGlow();
-    return;
+function schedulePointerGlow() {
+  if (pointerPosition && !pointerFrame) pointerFrame = requestAnimationFrame(paintPointerGlow);
+}
+
+function bindPointerGlow() {
+  document.documentElement.style.setProperty('--reveal-radius', `${REVEAL_RADIUS}px`);
+  document.addEventListener('pointermove', event => {
+    if (event.pointerType === 'touch' || document.hidden || !state.settings.pointerEffects ||
+        state.settings.reduceMotion || reducedMotion.matches || forcedColors.matches ||
+        state.captcha.pendingPromise) {
+      clearPointerGlow();
+      return;
+    }
+    pointerPosition = { x: event.clientX, y: event.clientY };
+    schedulePointerGlow();
+  }, { passive: true });
+  document.addEventListener('pointerout', event => {
+    if (!event.relatedTarget) clearPointerGlow();
+  }, { passive: true });
+  document.addEventListener('pointercancel', clearPointerGlow);
+  document.addEventListener('scroll', schedulePointerGlow, { capture: true, passive: true });
+  document.addEventListener('animationend', schedulePointerGlow);
+  document.addEventListener('animationcancel', schedulePointerGlow);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearPointerGlow();
+  });
+  window.addEventListener('resize', schedulePointerGlow);
+  window.addEventListener('blur', clearPointerGlow);
+  window.addEventListener('pagehide', clearPointerGlow);
+  forcedColors.addEventListener('change', clearPointerGlow);
+  new MutationObserver(schedulePointerGlow).observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['hidden', 'inert', 'open', 'disabled', 'aria-disabled', 'aria-invalid']
+  });
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(schedulePointerGlow).observe(document.body);
   }
-  if (surface !== litSurface) {
-    clearPointerGlow();
-    litSurface = surface;
-    surface.setAttribute('data-pointer-lit', '');
-  }
-  if (state.settings.reduceMotion || reducedMotion.matches || forcedColors.matches) return;
-  pointerX = event.clientX;
-  pointerY = event.clientY;
-  if (!pointerFrame) pointerFrame = requestAnimationFrame(paintPointerGlow);
 }
 
 function bindEvents() {
@@ -2210,11 +2281,15 @@ function bindEvents() {
   });
 
   input?.addEventListener('input', () => {
+    const id = extractSnowflake(input.value);
+    if (state.isSearching && id !== state.lastSearch?.id) {
+      cancelSearch();
+      resetLookup();
+    }
     syncSearchControls();
     clearTimeout(state.autoSearchTimer);
     state.autoSearchTimer = null;
     if (!state.settings.autoSearch) return;
-    const id = extractSnowflake(input.value);
     if (id.length < 17) return;
     state.autoSearchTimer = setTimeout(() => runSearch({ moveFocus: false }), 550);
   });
@@ -2326,6 +2401,7 @@ function bindEvents() {
   }, true);
 
   document.addEventListener('keydown', event => {
+    clearPointerGlow();
     if (event.defaultPrevented || event.isComposing) return;
     const target = event.target;
     const tag = target && target.tagName ? target.tagName.toLowerCase() : '';
@@ -2406,11 +2482,6 @@ function bindEvents() {
     }
   });
 
-  document.addEventListener('pointerover', updatePointerGlow, { passive: true });
-  document.addEventListener('pointermove', updatePointerGlow, { passive: true });
-  document.addEventListener('pointerout', event => {
-    if (litSurface && !(event.relatedTarget instanceof Node && litSurface.contains(event.relatedTarget))) clearPointerGlow();
-  }, { passive: true });
   document.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch') clearPointerGlow();
     if (!event.target.closest('.badge-group')) closeBadgeDetails();
@@ -2420,12 +2491,11 @@ function bindEvents() {
     if (panel.contains(event.target) || fab?.contains(event.target)) return;
     toggleSettings(false);
   });
-  window.addEventListener('blur', clearPointerGlow);
-  window.addEventListener('pagehide', clearPointerGlow);
 }
 
 function init() {
   bindEvents();
+  bindPointerGlow();
   loadSettings();
   loadRecentSearches();
   loadCaptchaSession();
@@ -2435,11 +2505,13 @@ function init() {
     console.warn('Animated media is unavailable; lookup controls remain active.', error);
   }
   reducedMotion.addEventListener('change', () => {
+    clearPointerGlow();
     if (reducedMotion.matches) stopAvatarMotion();
   });
   const sharedLookup = readLookupUrl();
   if (sharedLookup) {
-    setMode(sharedLookup.mode, true, false);
+    setMode(sharedLookup.mode, false, false);
+    setResult(emptyCard(sharedLookup.mode), 'empty');
     const input = $('#searchId');
     if (input) input.value = sharedLookup.id;
     syncSearchControls();
